@@ -1,4 +1,4 @@
-const C="scyther-v3",F=["./","config.js","manifest.json","icon-192.png","icon-512.png"];
+const C="scyther-v4",F=["./","config.js","manifest.json","scyther-192.png","scyther-512.png"];
 self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>c.addAll(F)).then(()=>self.skipWaiting())));
 self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));
 self.addEventListener("fetch",e=>{const u=new URL(e.request.url);if(e.request.method!=="GET")return;

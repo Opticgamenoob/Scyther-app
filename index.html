@@ -48,15 +48,18 @@ dialog::backdrop{background:rgba(0,0,0,.8)}.two{display:grid;grid-template-colum
 <input id="aname" placeholder="Naam van de kaart" required>
 <input id="ainfo" placeholder="Info (uitgever, taal…)">
 <label>Releasedatum <input id="adate" type="date" required></label>
-<label>Voorkant: foto nemen <input id="acam" type="file" accept="image/*" capture="environment"></label>
-<label>of uit galerij <input id="aimg" type="file" accept="image/*"></label>
-<label>Achterkant: foto nemen <input id="bcam" type="file" accept="image/*" capture="environment"></label>
-<label>of uit galerij <input id="aback" type="file" accept="image/*"></label>
+<fieldset><legend>Voorkant</legend>
+<button type="button" data-pick="acam">📷 Foto nemen</button> <button type="button" data-pick="aimg">🖼️ Uit galerij</button> <small id="astat">Nog geen foto</small>
+<input id="acam" type="file" accept="image/*" capture="environment" hidden><input id="aimg" type="file" accept="image/*" hidden></fieldset>
+<fieldset><legend>Achterkant (niet verplicht)</legend>
+<button type="button" data-pick="bcam">📷 Foto nemen</button> <button type="button" data-pick="aback">🖼️ Uit galerij</button> <small id="bstat">Nog geen foto</small>
+<input id="bcam" type="file" accept="image/*" capture="environment" hidden><input id="aback" type="file" accept="image/*" hidden></fieldset>
 <button>Toevoegen</button>
 </form>
 <form id="std"><p>Standaard achterkant voor TCG-kaarten</p>
 <select id="slang"></select><input id="simg" type="file" accept="image/*" required><button>Achterkant opslaan</button></form></details>
 <nav id="tabs"></nav>
+<p><label>Sorteren op releasedatum <select id="sort"><option value="">Standaardvolgorde</option><option value="old">Van oud naar nieuw</option><option value="new">Van nieuw naar oud</option></select></label></p>
 <div id="f"><input id="q" type="search" placeholder="Zoeken (naam, taal, jaar)"></div>
 <div id="grid"></div>
 </div>
@@ -87,12 +90,14 @@ const fail=()=>say("Dat is niet gelukt. Controleer je verbinding en de Firebase-
 function head(){const[n,t,p]=stat(all());$("pct").textContent=p+"%";$("tot").textContent=n+" van "+t+" in bezit, nog "+(t-n)+" te gaan";$("totbar").style.width=p+"%";
  $("tabs").replaceChildren(...cats.map(c=>{const s=stat(all().filter(x=>x[0]===c)),b=el("button",{textContent:c+" "+s[2]+"% ("+s[0]+"/"+s[1]+")",onclick:()=>{cat=c;draw()}});b.setAttribute("aria-pressed",c===cat);return b}))}
 const flipped=new Set();
+const sorted=l=>{const m=$("sort").value;if(!m)return l;const d=x=>/^\d/.test(x[9]||"")?x[9]:"";
+ return l.slice().sort((a,b)=>{const p=d(a),q=d(b);if(!p||!q)return(!p)-(!q);return m==="old"?p.localeCompare(q):q.localeCompare(p)})};
 const OLDJP=/^(PJU|EXS|G-?1|N-)/i;
 const b64=k=>k&&"data:image/jpeg;base64,"+IMG[k];
 function backOf(x){if(x[8])return x[8].startsWith("data:")?x[8]:b64(x[8]);if(x[0]!=="TCG")return"";
  let l=x[3].split(" · ")[0];if(l==="Japans"&&OLDJP.test(x[2]))l="Japans oud";return backs[l]||""}
 function grid(){const q=$("q").value.toLowerCase();
- $("grid").replaceChildren(...all().filter(x=>x[0]===cat&&(flt==="Alles"||has(x)===(flt==="Heb ik"))&&(x[2]+" "+x[3]).toLowerCase().includes(q)).map(x=>{
+ $("grid").replaceChildren(...sorted(all()).filter(x=>x[0]===cat&&(flt==="Alles"||has(x)===(flt==="Heb ik"))&&(x[2]+" "+x[3]).toLowerCase().includes(q)).map(x=>{
   const b=el("div",{className:"it",tabIndex:0}),h=has(x);b.setAttribute("aria-pressed",h);
   const own=pics[x[1]]||{},front=own.front||x[6]||b64(x[4]),back=own.back||backOf(x),pic=el("img",{alt:x[2],loading:"lazy"}),note=el("small");
   const show=()=>{const f=flipped.has(x[1]);pic.src=f&&back?back:front;note.textContent=f?(back?"Achterkant":"Nog geen achterkant"):""};
@@ -107,7 +112,7 @@ function grid(){const q=$("q").value.toLowerCase();
   if(admin){const more=el("details");more.onclick=e=>e.stopPropagation();more.append(el("summary",{textContent:"Foto wijzigen"}));
    for(const[side,label]of[["front","Voorkant"],["back","Achterkant"]])for(const cam of[true,false]){
     const inp=el("input",{type:"file",accept:"image/*",hidden:true});if(cam)inp.setAttribute("capture","environment");
-    const btn=el("button",{type:"button",textContent:label+(cam?": camera":": galerij"),onclick:()=>inp.click()});
+    const btn=el("button",{type:"button",textContent:(cam?"📷 ":"🖼️ ")+label+(cam?": foto nemen":": uit galerij"),onclick:()=>inp.click()});
     inp.onchange=async()=>{try{const data=await shrink(inp.files[0]);F.setDoc(F.doc(db,"cards","pic_"+x[1]+"_"+side),{picFor:x[1],side,img:data}).catch(fail);say("Foto opgeslagen.")}catch(e){bad()}};
     more.append(btn,inp)}
    if(x[6]){const dt=el("input",{type:"date",value:x[9]||""});dt.setAttribute("aria-label","Releasedatum");
@@ -121,6 +126,11 @@ $("close").onclick=()=>$("big").close();$("big").onclick=e=>{if(e.target===$("bi
 const draw=()=>{head();grid()};
 ["Alles","Heb ik","Heb ik niet"].forEach(n=>{const b=el("button",{textContent:n,onclick:()=>{flt=n;[...$("f").querySelectorAll("button")].forEach(o=>o.setAttribute("aria-pressed",o===b));grid()}});b.setAttribute("aria-pressed",n===flt);$("f").append(b)});
 $("q").oninput=grid;
+try{$("sort").value=localStorage.getItem("scyther-sort")||""}catch(e){}
+$("sort").onchange=()=>{try{localStorage.setItem("scyther-sort",$("sort").value)}catch(e){}grid()};
+const PAIR={acam:["aimg","astat"],aimg:["acam","astat"],bcam:["aback","bstat"],aback:["bcam","bstat"]};
+for(const b of document.querySelectorAll("[data-pick]"))b.onclick=()=>$(b.dataset.pick).click();
+for(const[id,[other,st]]of Object.entries(PAIR))$(id).onchange=()=>{if($(id).files[0]){$(other).value="";$(st).textContent="✓ Foto gekozen"}};
 cats.forEach(c=>$("acat").append(el("option",{textContent:c})));
 const creds=()=>[auth,$("mail").value.trim(),$("pw").value];
 const authFail=e=>say("Niet gelukt ("+e.code+").");
@@ -128,7 +138,7 @@ $("login").onsubmit=e=>{e.preventDefault();U.signInWithEmailAndPassword(...creds
 $("reg").onclick=()=>{if($("login").reportValidity())U.createUserWithEmailAndPassword(...creds()).catch(authFail)};
 $("reset").onclick=()=>U.sendPasswordResetEmail(auth,$("mail").value.trim()).then(()=>say("Kijk in je mailbox.")).catch(authFail);
 $("out").onclick=()=>U.signOut(auth);
-async function shrink(file){const bmp=await createImageBitmap(file),k=Math.min(1,500/Math.max(bmp.width,bmp.height)),cv=el("canvas",{width:bmp.width*k,height:bmp.height*k});
+async function shrink(file){const bmp=await createImageBitmap(file),k=Math.min(1,900/Math.max(bmp.width,bmp.height)),cv=el("canvas",{width:bmp.width*k,height:bmp.height*k});
  const g=cv.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,cv.width,cv.height);g.drawImage(bmp,0,0,cv.width,cv.height);return cv.toDataURL("image/jpeg",.75)}
 const bad=()=>say("Deze foto kon niet gelezen worden. Probeer een JPG of PNG.");
 $("add").onsubmit=async e=>{e.preventDefault();const form=e.target;try{
@@ -136,7 +146,7 @@ $("add").onsubmit=async e=>{e.preventDefault();const form=e.target;try{
  if(!ff)return say("Kies eerst een foto van de voorkant.");
  const img=await shrink(ff),back=bf?await shrink(bf):"";
  F.addDoc(F.collection(db,"cards"),{cat:$("acat").value,name:$("aname").value,info:$("ainfo").value,date:$("adate").value,img,back,t:Date.now()}).catch(fail);
- form.reset();say("Kaart toegevoegd.")}catch(x){bad()}};
+ form.reset();$("astat").textContent=$("bstat").textContent="Nog geen foto";say("Kaart toegevoegd.")}catch(x){bad()}};
 [...new Set(ITEMS.filter(x=>x[0]==="TCG").map(x=>x[3].split(" · ")[0])),"Japans oud"].sort().forEach(l=>$("slang").append(el("option",{textContent:l})));
 $("std").onsubmit=async e=>{e.preventDefault();const form=e.target,l=$("slang").value;try{
  const img=await shrink($("simg").files[0]);F.setDoc(F.doc(db,"cards","back_"+l),{backFor:l,img}).catch(fail);form.reset();say("Achterkant opgeslagen voor "+l+".")}catch(x){bad()}};

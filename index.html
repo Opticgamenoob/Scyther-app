@@ -43,8 +43,10 @@ button[aria-pressed=true]{border-color:var(--acc);box-shadow:inset 0 0 0 1px var
 <select id="acat"></select>
 <input id="aname" placeholder="Naam van de kaart" required>
 <input id="ainfo" placeholder="Info (uitgever, jaar, taal…)">
-<label>Foto <input id="aimg" type="file" accept="image/*" required></label>
-<label>Achterkant (niet verplicht) <input id="aback" type="file" accept="image/*"></label>
+<label>Voorkant: foto nemen <input id="acam" type="file" accept="image/*" capture="environment"></label>
+<label>of uit galerij <input id="aimg" type="file" accept="image/*"></label>
+<label>Achterkant: foto nemen <input id="bcam" type="file" accept="image/*" capture="environment"></label>
+<label>of uit galerij <input id="aback" type="file" accept="image/*"></label>
 <button>Toevoegen</button>
 </form>
 <form id="std"><p>Standaard achterkant voor TCG-kaarten</p>
@@ -64,7 +66,7 @@ let A,U,F;
 try{[A,U,F]=await Promise.all(["app","auth","firestore"].map(n=>import(V+"firebase-"+n+".js")))}catch(e){say("Laden mislukt. Open de app eerst één keer met internet.");throw e}
 const app=A.initializeApp(firebaseConfig),auth=U.getAuth(app);
 const db=F.initializeFirestore(app,{localCache:F.persistentLocalCache({tabManager:F.persistentMultipleTabManager()})});
-let user,admin=false,backs={},extra=[],marks={},cat,flt="Alles",stops=[];
+let user,admin=false,backs={},pics={},extra=[],marks={},cat,flt="Alles",stops=[];
 const cats=[...new Set(ITEMS.map(x=>x[0]))];cat=cats[0];
 const all=()=>ITEMS.concat(extra);
 const has=x=>x[1] in marks?marks[x[1]]:admin&&!!x[5];
@@ -80,13 +82,20 @@ function backOf(x){if(x[8])return x[8].startsWith("data:")?x[8]:b64(x[8]);if(x[0
 function grid(){const q=$("q").value.toLowerCase();
  $("grid").replaceChildren(...all().filter(x=>x[0]===cat&&(flt==="Alles"||has(x)===(flt==="Heb ik"))&&(x[2]+" "+x[3]).toLowerCase().includes(q)).map(x=>{
   const b=el("div",{className:"it",tabIndex:0}),h=has(x);b.setAttribute("aria-pressed",h);
-  const front=x[6]||b64(x[4]),back=backOf(x),pic=el("img",{alt:x[2],loading:"lazy"}),note=el("small");
+  const own=pics[x[1]]||{},front=own.front||x[6]||b64(x[4]),back=own.back||backOf(x),pic=el("img",{alt:x[2],loading:"lazy"}),note=el("small");
   const show=()=>{const f=flipped.has(x[1]);pic.src=f&&back?back:front;note.textContent=f?(back?"Achterkant":"Nog geen achterkant"):""};
   const tick=el("button",{className:"tick",textContent:h?"✓":""});tick.setAttribute("role","checkbox");tick.setAttribute("aria-checked",h);tick.setAttribute("aria-label","Heb ik: "+x[2]);
   tick.onclick=e=>{e.stopPropagation();marks[x[1]]=!h;draw();F.setDoc(F.doc(db,"users",user.uid,"have",x[0].replaceAll(" ","_")),{[x[1]]:!h},{merge:true}).catch(fail)};
   b.onclick=()=>{flipped.has(x[1])?flipped.delete(x[1]):flipped.add(x[1]);show()};
   b.onkeydown=e=>{if(e.target===b&&e.key==="Enter")b.onclick()};
   show();b.append(tick,pic,el("span",{textContent:x[2]}),el("small",{textContent:x[3]}),note,el("b",{textContent:h?"✓ Heb ik":"Nog niet"}));
+  if(admin){const more=el("details");more.onclick=e=>e.stopPropagation();more.append(el("summary",{textContent:"Foto wijzigen"}));
+   for(const[side,label]of[["front","Voorkant"],["back","Achterkant"]])for(const cam of[true,false]){
+    const inp=el("input",{type:"file",accept:"image/*",hidden:true});if(cam)inp.setAttribute("capture","environment");
+    const btn=el("button",{type:"button",textContent:label+(cam?": camera":": galerij"),onclick:()=>inp.click()});
+    inp.onchange=async()=>{try{const data=await shrink(inp.files[0]);F.setDoc(F.doc(db,"cards","pic_"+x[1]+"_"+side),{picFor:x[1],side,img:data}).catch(fail);say("Foto opgeslagen.")}catch(e){bad()}};
+    more.append(btn,inp)}
+   b.append(more)}
   if(admin&&x[6]){const d=el("span",{textContent:"Verwijderen"});d.style.textDecoration="underline";
    let sure=false;d.onclick=e=>{e.stopPropagation();if(!sure){sure=true;d.textContent="Tik nog eens om te wissen";return}F.deleteDoc(F.doc(db,"cards",x[1])).catch(fail)};b.append(d)}
   return b}))}
@@ -104,7 +113,9 @@ async function shrink(file){const bmp=await createImageBitmap(file),k=Math.min(1
  const g=cv.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,cv.width,cv.height);g.drawImage(bmp,0,0,cv.width,cv.height);return cv.toDataURL("image/jpeg",.75)}
 const bad=()=>say("Deze foto kon niet gelezen worden. Probeer een JPG of PNG.");
 $("add").onsubmit=async e=>{e.preventDefault();const form=e.target;try{
- const img=await shrink($("aimg").files[0]),back=$("aback").files[0]?await shrink($("aback").files[0]):"";
+ const ff=$("acam").files[0]||$("aimg").files[0],bf=$("bcam").files[0]||$("aback").files[0];
+ if(!ff)return say("Kies eerst een foto van de voorkant.");
+ const img=await shrink(ff),back=bf?await shrink(bf):"";
  F.addDoc(F.collection(db,"cards"),{cat:$("acat").value,name:$("aname").value,info:$("ainfo").value,img,back,t:Date.now()}).catch(fail);
  form.reset();say("Kaart toegevoegd.")}catch(x){bad()}};
 [...new Set(ITEMS.filter(x=>x[0]==="TCG").map(x=>x[3].split(" · ")[0])),"Japans oud"].sort().forEach(l=>$("slang").append(el("option",{textContent:l})));
@@ -114,7 +125,7 @@ U.onAuthStateChanged(auth,u=>{stops.forEach(s=>s());stops=[];marks={};extra=[];u
  $("login").hidden=!!u;$("app").hidden=!u;say("");if(!u)return;
  admin=u.email.toLowerCase()===ADMIN_EMAIL.toLowerCase();$("admin").hidden=!admin;$("who").textContent=u.email;
  stops.push(F.onSnapshot(F.collection(db,"users",u.uid,"have"),s=>{s.forEach(d=>Object.assign(marks,d.data()));draw()},fail));
- stops.push(F.onSnapshot(F.collection(db,"cards"),s=>{backs={};s.docs.forEach(d=>{const c=d.data();if(c.backFor)backs[c.backFor]=c.img});extra=s.docs.filter(d=>!d.data().backFor).map(d=>{const c=d.data();return[c.cat,d.id,c.name,c.info,"",0,c.img,c.t,c.back||""]}).sort((a,b)=>a[7]-b[7]);draw()},fail));
+ stops.push(F.onSnapshot(F.collection(db,"cards"),s=>{backs={};pics={};s.docs.forEach(d=>{const c=d.data();if(c.backFor)backs[c.backFor]=c.img;if(c.picFor)(pics[c.picFor]||={})[c.side]=c.img});extra=s.docs.filter(d=>!d.data().backFor&&!d.data().picFor).map(d=>{const c=d.data();return[c.cat,d.id,c.name,c.info,"",0,c.img,c.t,c.back||""]}).sort((a,b)=>a[7]-b[7]);draw()},fail));
  draw()});
 if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js");
 </script>
